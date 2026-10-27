@@ -590,3 +590,15 @@ remain available under MIT.)
 *Keywords: iPhone second monitor Mac, iPad external display, free Sidecar
 alternative, Duet Display alternative, open source screen extension macOS,
 use iPhone as extra screen, virtual display Mac, USB second display.*
+
+### Connect from a Mac receiver
+
+Open both Mac apps on the same local network. In OpenDisplay Receiver, choose
+**Connect** next to a computer in **Senders**. On that computer, accept the
+connection request to start sharing with the receiver using the sender's current
+mode and quality settings. Requests can be declined and time out after 30 seconds.
+Both apps need a version supporting receiver-initiated requests; connecting from
+the sender's Devices list remains available for older versions.
+
+Discovery uses Bonjour `_od-request._tcp` for requests and `_opensidecar._tcp`
+for the existing video connection. Allow local-network access for both apps.

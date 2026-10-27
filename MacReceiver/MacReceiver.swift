@@ -31,6 +31,8 @@ final class ReceiverController: ObservableObject {
 
     var active: Bool { receiver != nil }
 
+    let connectionRequests = ConnectionRequests()
+
     private var window: NSWindow?
     private var cancellables = Set<AnyCancellable>()
     private var sleepActivity: NSObjectProtocol?
@@ -73,6 +75,7 @@ final class ReceiverController: ObservableObject {
         receiver.onPowerAction = { [weak self] action in self?.perform(action) }
         self.receiver = receiver
         receiver.start(port: 9000)
+        connectionRequests.browse()
 
         receiver.$connected
             .removeDuplicates()
@@ -132,6 +135,7 @@ final class ReceiverController: ObservableObject {
     /// so the sender ends its session instead of retrying a dead peer.
     func stop(completion: (() -> Void)? = nil) {
         guard let receiver else { completion?(); return }
+        connectionRequests.stop()
         cancellables.removeAll()
         windowCloseTimer?.cancel()
         windowCloseTimer = nil

@@ -15,6 +15,8 @@ struct ReceiverSections: View {
             ReceiverStatusSection(receiver: receiver, controller: controller)
         }
 
+        SenderRequestSection(requests: controller.connectionRequests, connected: controller.connected)
+
         Section {
             ReceiverNameField { controller.setAdvertisedName($0) }
         } header: {
@@ -32,7 +34,7 @@ struct ReceiverSections: View {
         Section("How to connect") {
             Label("Install and open OpenDisplay on the Mac whose screen you want to extend.",
                   systemImage: "macbook.and.macbook")
-            Label("With both Macs on the same network, this Mac appears in its Devices list — click Connect there.",
+            Label("With both Macs on the same network, choose a sender above, or click Connect in the sender’s Devices list.",
                   systemImage: "wifi")
             Label("The stream opens in a window here — use the green traffic light for full screen.",
                   systemImage: "arrow.up.left.and.arrow.down.right")
@@ -108,5 +110,30 @@ private struct ReceiverNameField: View {
         TextField("Name", text: $name)
             // The single-value onChange: the two-value form is macOS 14.
             .onChange(of: name, perform: onChange)
+    }
+}
+
+private struct SenderRequestSection: View {
+    @ObservedObject var requests: ConnectionRequests
+    let connected: Bool
+
+    var body: some View {
+        Section("Senders") {
+            if requests.senders.isEmpty {
+                Text("Looking for senders on the local network…")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(requests.senders, id: \.endpoint) { sender in
+                HStack {
+                    Label(ConnectionRequests.name(sender), systemImage: "desktopcomputer")
+                    Spacer()
+                    Button("Connect") { requests.request(sender) }
+                        .disabled(requests.pending || connected)
+                }
+            }
+            if !requests.status.isEmpty {
+                Text(requests.status).font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

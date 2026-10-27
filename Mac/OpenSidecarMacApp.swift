@@ -229,6 +229,8 @@ final class SenderController: ObservableObject {
 
     var running: Bool { !sessions.isEmpty }
 
+    private let connectionRequests = ConnectionRequests()
+    private var handlingConnectionRequest = false
     private var browser: NWBrowser?
     private var usbWatcher: UsbmuxDeviceWatcher?
     private var accessoryWatcher: AccessoryDeviceWatcher?
@@ -296,6 +298,25 @@ final class SenderController: ObservableObject {
 
     init() {
         startBrowsing()
+        connectionRequests.advertise { [weak self] installID in
+            guard let self else { return "Sender unavailable" }
+            guard !self.handlingConnectionRequest else { return "Sender is handling another request. Try again." }
+            guard let device = self.discovered.first(where: { self.txtID(of: $0) == installID }) else {
+                return "Receiver not discovered yet. Check the network and try again."
+            }
+            if self.activeSession(coveringWiFi: device) != nil { return "Already connected" }
+            self.handlingConnectionRequest = true
+            defer { self.handlingConnectionRequest = false }
+            let alert = NSAlert()
+            alert.messageText = "Connection request"
+            alert.informativeText = "\(self.serviceName(of: device) ?? "Mac") wants to use this Mac as a sender. Allow screen sharing?"
+            alert.addButton(withTitle: "Connect")
+            alert.addButton(withTitle: "Decline")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return "Connection request declined" }
+            self.connect(to: .wifi(device), userInitiated: true)
+            return "Request accepted — connecting…"
+        }
         usbWatcher = UsbmuxDeviceWatcher { [weak self] devices in
             self?.usbmuxDevices = devices
             self?.wiredDevicesChanged()
