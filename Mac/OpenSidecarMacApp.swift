@@ -1124,15 +1124,19 @@ struct ContentView: View {
                         anchor: "Privacy_Accessibility",
                         request: { permissions.requestAccessibility() }
                     )
-                    // macOS offers no API to query Local Network access, so
-                    // infer from discovery results and let the user check.
-                    permissionRow(
-                        "Local Network",
-                        granted: !controller.discovered.isEmpty,
-                        uncertain: controller.discovered.isEmpty,
-                        help: "Required for WiFi mode. If no device appears in the Devices list, allow OpenDisplay under Privacy & Security → Local Network on this Mac AND on the device — and keep the OpenDisplay app open there.",
-                        anchor: "Privacy_LocalNetwork"
-                    )
+                    // Local network privacy was introduced in macOS 15.
+                    // Earlier versions require no Local Network privacy grant.
+                    if #available(macOS 15, *) {
+                        // macOS offers no API to query Local Network access, so
+                        // infer from discovery results and let the user check.
+                        permissionRow(
+                            "Local Network",
+                            granted: !controller.discovered.isEmpty,
+                            uncertain: controller.discovered.isEmpty,
+                            help: "Required for WiFi mode. If no device appears in the Devices list, allow OpenDisplay under Privacy & Security → Local Network on this Mac AND on the device — and keep the OpenDisplay app open there.",
+                            anchor: "Privacy_LocalNetwork"
+                        )
+                    }
                 }
             }
             .compatibleGroupedForm()
