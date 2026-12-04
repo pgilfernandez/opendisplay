@@ -74,7 +74,7 @@ enum AOA {
     }
 
     /// Re-enumeration after START or a reset takes 1-3 s on a Pixel.
-    private static let reenumerationTimeout: Duration = .seconds(10)
+    private static let reenumerationTimeout: TimeInterval = 10
     /// Covers a cold app launch, and the consent dialog on first plug.
     private static let helloTimeout: TimeInterval = 30
 
@@ -93,7 +93,7 @@ enum AOA {
         try Task.checkCancellation()
 
         AccessoryRelay.close(serial: serial)
-        guard var device = try await waitForDevice(serial: serial, timeout: .seconds(5)) else {
+        guard var device = try await waitForDevice(serial: serial, timeout: 5) else {
             throw Failure.noDevice
         }
         // Already an accessory: left over from an earlier session (the
@@ -114,8 +114,8 @@ enum AOA {
         // repeats every 2 s until the device re-enumerates or time runs out:
         // unlocking then connects within seconds instead of after a timeout.
         var found: Device?
-        let deadline = ContinuousClock.now + reenumerationTimeout
-        while found == nil, ContinuousClock.now < deadline {
+        let deadline = ProcessInfo.processInfo.systemUptime + reenumerationTimeout
+        while found == nil, ProcessInfo.processInfo.systemUptime < deadline {
             try Task.checkCancellation()
             if let current = findDevice(serial: serial) {
                 if current.isAccessory {
@@ -126,7 +126,7 @@ enum AOA {
                 try? handshake(current.service)
                 current.release()
             }
-            found = try await waitForDevice(serial: serial, accessory: true, timeout: .seconds(2))
+            found = try await waitForDevice(serial: serial, accessory: true, timeout: 2)
         }
         guard let accessory = found else { throw Failure.notAccessory }
         defer { accessory.release() }
@@ -173,14 +173,14 @@ enum AOA {
     }
 
     private static func waitForDevice(serial: String, accessory: Bool? = nil,
-                                      timeout: Duration) async throws -> Device? {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
+                                      timeout: TimeInterval) async throws -> Device? {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        while ProcessInfo.processInfo.systemUptime < deadline {
             if let device = findDevice(serial: serial) {
                 if accessory == nil || device.isAccessory == accessory { return device }
                 device.release()
             }
-            try await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
         return nil
     }
@@ -261,7 +261,7 @@ enum AOA {
 
 /// Bridges one loopback TCP connection to the accessory's bulk pipes.
 final class AccessoryRelay {
-    private static let live = OSAllocatedUnfairLock(initialState: [String: AccessoryRelay]())
+    private static let live = LockedState(initialState: [String: AccessoryRelay]())
 
     /// End the relay serving this device, if any, resetting the device.
     static func close(serial: String) {
@@ -282,7 +282,7 @@ final class AccessoryRelay {
     private let readQueue = DispatchQueue(label: "aoa.relay.read")
     private let writeQueue = DispatchQueue(label: "aoa.relay.write")
     private let networkQueue = DispatchQueue(label: "aoa.relay.net")
-    private let closed = OSAllocatedUnfairLock(initialState: false)
+    private let closed = LockedState(initialState: false)
 
     private init(serial: String, service: io_service_t, interface: IOUSBHostInterface,
                  inPipe: IOUSBHostPipe, outPipe: IOUSBHostPipe, maxPacket: Int,
@@ -305,7 +305,7 @@ final class AccessoryRelay {
                 live.withLock { $0[serial] = relay }
                 return relay
             }
-            try await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
         throw AOA.Failure.noInterface
     }
@@ -415,7 +415,7 @@ final class AccessoryRelay {
 
     private func listen() async throws -> NWEndpoint.Port {
         try await withCheckedThrowingContinuation { continuation in
-            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let resumed = LockedState(initialState: false)
             let resume: (Result<NWEndpoint.Port, Error>) -> Void = { result in
                 guard !resumed.withLock({ done in let was = done; done = true; return was }) else { return }
                 continuation.resume(with: result)
@@ -444,7 +444,7 @@ final class AccessoryRelay {
                     switch state {
                     case .ready:
                         self?.pumpToDevice(conn)
-                        self?.readQueue.async { self?.pumpFromDevice(conn) }
+                        self?.readQueue.async { [weak self] in self?.pumpFromDevice(conn) }
                     case .failed, .cancelled:
                         self?.close()
                     default:
@@ -551,5 +551,19 @@ private actor SerialLock {
         } else {
             held.remove(key)
         }
+    }
+}
+
+/// Heap-owned lock and state, also available on Monterey.
+private final class LockedState<State> {
+    private let lock = NSLock()
+    private var state: State
+
+    init(initialState: State) { state = initialState }
+
+    func withLock<Result>(_ body: (inout State) throws -> Result) rethrows -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(&state)
     }
 }

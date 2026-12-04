@@ -1,6 +1,6 @@
 // OpenDisplay Receiver: the standalone "this Mac is a display" app (issues
 // #82/#17). It is a separate bundle from the sender on purpose: the sender
-// needs macOS 14 for its capture/virtual-display stack, while receiving only
+// needs macOS 12.3 for ScreenCaptureKit, while receiving only
 // needs the decoder and a window, so this target keeps a much lower
 // deployment floor and old Macs can serve as screens (issue #241).
 //

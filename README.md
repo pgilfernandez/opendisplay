@@ -144,7 +144,7 @@ roadmap.
 **Can another Mac be the display?** Yes. Install **OpenDisplay Receiver**
 (a separate, small app from the same release) on the spare Mac. It only needs
 **macOS 12 Monterey** or newer, so Macs from around 2015 onward qualify even
-though the sending Mac needs macOS 14. The receiver shows up on the sending Mac
+with the sender now supporting macOS 12.3 or newer when built from this source. The receiver shows up on the sending Mac
 like a phone does and becomes a real extended Retina display. Over WiFi it works out of the box. For a cable, connect the two
 Macs with a **Thunderbolt or USB4 cable** (macOS creates a *Thunderbolt Bridge*
 network between them), with an **Ethernet** cable or adapters, or — on recent
@@ -419,8 +419,15 @@ brew install xcodegen   # project generation
 Maintainers preparing a release should use the compatibility and publishing
 checks in [RELEASING.md](RELEASING.md).
 
-Xcode 15+ and a free or paid Apple developer account (to sideload the iOS
-app onto your device).
+For the Mac apps, Xcode 14.2 or newer. The sender supports macOS 12.3+
+(Monterey), and the receiver supports macOS 12.0+. Build on Intel for Intel
+Macs, or include `x86_64` in a universal build. The iOS app requires a current
+Xcode and a free or paid Apple developer account to sideload onto your device.
+
+On Monterey the sender uses an AppKit menu bar popover with the same controls.
+Extend and Mirror use ScreenCaptureKit; the additional capture-source rectangle
+check is available only on macOS 13.1+. Prebuilt upstream releases may still
+require a newer macOS; these minimums describe builds from this source.
 
 ### Build
 

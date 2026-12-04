@@ -16,74 +16,81 @@ struct PerfOverlay: View {
             // Metrics wrap onto extra rows when the width doesn't fit —
             // portrait iPhone is ~390pt, far less than one full row.
             MetricsRow {
-                // Transport badge — the question "is this cable or WiFi?"
-                Text(stats.transport)
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(stats.transport == "USB" || stats.transport == "Cable"
-                                    ? Color.green.opacity(0.35)
-                                : stats.transport == "WiFi" ? Color.blue.opacity(0.4)
-                                : Color.gray.opacity(0.3),
-                                in: Capsule())
-                    .foregroundStyle(.white)
-                if !stats.codec.isEmpty {
-                    Text(stats.codec)
+                Group {
+                    // Transport badge — the question "is this cable or WiFi?"
+                    Text(stats.transport)
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.15), in: Capsule())
+                        .background(stats.transport == "USB" || stats.transport == "Cable"
+                                        ? Color.green.opacity(0.35)
+                                    : stats.transport == "WiFi" ? Color.blue.opacity(0.4)
+                                    : Color.gray.opacity(0.3),
+                                    in: Capsule())
                         .foregroundStyle(.white)
+                    if !stats.codec.isEmpty {
+                        Text(stats.codec)
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.15), in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    // Frame rate is the number people know; lead with it.
+                    VStack(spacing: 1) {
+                        Text("\(stats.fps)")
+                            .font(.system(size: 22, weight: .bold, design: .monospaced))
+                            .foregroundStyle(stats.fps >= 50 ? Color.green
+                                             : stats.fps >= 28 ? Color.yellow : Color.orange)
+                        Text("FPS")
+                            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    metric("hitches", "\(stats.hitches)")
                 }
-                // Frame rate is the number people know; lead with it.
-                VStack(spacing: 1) {
-                    Text("\(stats.fps)")
-                        .font(.system(size: 22, weight: .bold, design: .monospaced))
-                        .foregroundStyle(stats.fps >= 50 ? Color.green
-                                         : stats.fps >= 28 ? Color.yellow : Color.orange)
-                    Text("FPS")
-                        .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.6))
+                Group {
+                    if stats.e2eP50 > 0 {
+                        metric("latency", String(format: "%.0f ms", stats.e2eP50))
+                        metric("p95", String(format: "%.0f ms", stats.e2eP95))
+                        metric("encode", String(format: "%.0f ms", stats.encodeP50))
+                    }
+                    if stats.decodeP50 > 0 {
+                        metric("decode", String(format: "%.1f ms", stats.decodeP50))
+                    }
+                    if stats.photonP50 > 0 {
+                        // True capture→glass latency (Metal presented handler) —
+                        // the only number that includes display vsync.
+                        metric("photon", String(format: "%.0f ms", stats.photonP50))
+                    }
+                    if stats.inputP50 > 0 {
+                        // touch→CGEvent on the Mac; full touch-to-photon adds
+                        // the render+capture wait and one e2e on top.
+                        metric("input", String(format: "%.0f ms", stats.inputP50))
+                    }
                 }
-                metric("hitches", "\(stats.hitches)")
-
-                if stats.e2eP50 > 0 {
-                    metric("latency", String(format: "%.0f ms", stats.e2eP50))
-                    metric("p95", String(format: "%.0f ms", stats.e2eP95))
-                    metric("encode", String(format: "%.0f ms", stats.encodeP50))
+                Group {
+                    metric("rtt", String(format: "%.0f ms", stats.rttMs))
+                    if stats.capFps > 0 {
+                        metric("Mac cap", "\(stats.capFps)")
+                    }
+                    metric("Mbit/s", String(format: "%.1f", stats.mbps))
+                    metric("stalls", "\(stats.stalls)")
                 }
-                if stats.decodeP50 > 0 {
-                    metric("decode", String(format: "%.1f ms", stats.decodeP50))
+                Group {
+                    metric("cursor/s", "\(stats.cursorPerSec)")
+                    if stats.cursorLost > 0 {
+                        metric("cursor lost", "\(stats.cursorLost)")
+                    }
+                    metric("enc↓", "\(stats.macEncDrops)")
+                    metric("net↓", "\(stats.macNetDrops)")
+                    if stats.macPending > 0 {
+                        metric("queue", "\(stats.macPending)")
+                    }
+                    if stats.decodeFlushes > 0 {
+                        metric("flushes", "\(stats.decodeFlushes)")
+                    }
+                    metric("res", "\(Int(videoSize.width))×\(Int(videoSize.height))")
                 }
-                if stats.photonP50 > 0 {
-                    // True capture→glass latency (Metal presented handler) —
-                    // the only number that includes display vsync.
-                    metric("photon", String(format: "%.0f ms", stats.photonP50))
-                }
-                if stats.inputP50 > 0 {
-                    // touch→CGEvent on the Mac; full touch-to-photon adds
-                    // the render+capture wait and one e2e on top.
-                    metric("input", String(format: "%.0f ms", stats.inputP50))
-                }
-                metric("rtt", String(format: "%.0f ms", stats.rttMs))
-                if stats.capFps > 0 {
-                    metric("Mac cap", "\(stats.capFps)")
-                }
-                metric("Mbit/s", String(format: "%.1f", stats.mbps))
-                metric("stalls", "\(stats.stalls)")
-                metric("cursor/s", "\(stats.cursorPerSec)")
-                if stats.cursorLost > 0 {
-                    metric("cursor lost", "\(stats.cursorLost)")
-                }
-                metric("enc↓", "\(stats.macEncDrops)")
-                metric("net↓", "\(stats.macNetDrops)")
-                if stats.macPending > 0 {
-                    metric("queue", "\(stats.macPending)")
-                }
-                if stats.decodeFlushes > 0 {
-                    metric("flushes", "\(stats.decodeFlushes)")
-                }
-                metric("res", "\(Int(videoSize.width))×\(Int(videoSize.height))")
             }
             // Two graphs side by side where they fit (landscape), stacked
             // where they don't (portrait). Without ViewThatFits (iOS 15,
@@ -209,7 +216,7 @@ struct BarGraph: View {
             guard !samples.isEmpty else { return }
             let barWidth = size.width / CGFloat(max(samples.count, 1))
             for (i, ms) in samples.enumerated() {
-                let h = min(ms / ceiling, 1.0) * size.height
+                let h = CGFloat(min(ms / ceiling, 1.0)) * size.height
                 let rect = CGRect(x: CGFloat(i) * barWidth,
                                   y: size.height - h,
                                   width: max(barWidth - 0.5, 0.5),
@@ -218,7 +225,7 @@ struct BarGraph: View {
                 context.fill(Path(rect), with: .color(color.opacity(0.85)))
             }
             if let reference {
-                let y = size.height - (reference / ceiling) * size.height
+                let y = size.height - CGFloat(reference / ceiling) * size.height
                 context.stroke(Path { p in
                     p.move(to: CGPoint(x: 0, y: y))
                     p.addLine(to: CGPoint(x: size.width, y: y))

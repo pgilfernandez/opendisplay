@@ -18,6 +18,14 @@ enum AppPresentation: String, CaseIterable {
 }
 
 @main
+struct SenderAppLauncher {
+    static func main() {
+        if #available(macOS 13, *) { OpenSidecarMacApp.main() }
+        else { MontereySenderApp.main() }
+    }
+}
+
+@available(macOS 13, *)
 struct OpenSidecarMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var controller = SenderController.shared
@@ -36,6 +44,12 @@ struct OpenSidecarMacApp: App {
     }
 }
 
+private struct MontereySenderApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene { Settings { EmptyView() } }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Sparkle's standard updater. `startingUpdater: true` boots the updater
     // immediately so scheduled background checks (SUEnableAutomaticChecks)
@@ -49,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Hand the updater to the control window, which is built outside the
         // SwiftUI App scene (NSHostingView), so it can offer the same button.
         MainWindow.updater = updater
+        if #available(macOS 13, *) {} else {
+            MontereyStatusItem.shared.start(updater: updater)
+        }
         let presentation = SenderController.shared.presentation
         NSApp.setActivationPolicy(presentation == .dock ? .regular : .accessory)
         if presentation != .menuBar {
@@ -203,6 +220,7 @@ final class SenderController: ObservableObject {
         didSet {
             UserDefaults.standard.set(presentation.rawValue, forKey: "presentation")
             NSApp.setActivationPolicy(presentation == .dock ? .regular : .accessory)
+            if #available(macOS 13, *) {} else { MontereyStatusItem.shared.update() }
             // Never strand the user without UI: leaving menu-bar mode opens
             // the window immediately.
             if presentation != .menuBar { MainWindow.show() }
@@ -299,23 +317,7 @@ final class SenderController: ObservableObject {
     init() {
         startBrowsing()
         connectionRequests.advertise { [weak self] installID in
-            guard let self else { return "Sender unavailable" }
-            guard !self.handlingConnectionRequest else { return "Sender is handling another request. Try again." }
-            guard let device = self.discovered.first(where: { self.txtID(of: $0) == installID }) else {
-                return "Receiver not discovered yet. Check the network and try again."
-            }
-            if self.activeSession(coveringWiFi: device) != nil { return "Already connected" }
-            self.handlingConnectionRequest = true
-            defer { self.handlingConnectionRequest = false }
-            let alert = NSAlert()
-            alert.messageText = "Connection request"
-            alert.informativeText = "\(self.serviceName(of: device) ?? "Mac") wants to use this Mac as a sender. Allow screen sharing?"
-            alert.addButton(withTitle: "Connect")
-            alert.addButton(withTitle: "Decline")
-            NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return "Connection request declined" }
-            self.connect(to: .wifi(device), userInitiated: true)
-            return "Request accepted — connecting…"
+            self?.handleConnectionRequest(installID) ?? "Sender unavailable"
         }
         usbWatcher = UsbmuxDeviceWatcher { [weak self] devices in
             self?.usbmuxDevices = devices
@@ -326,10 +328,29 @@ final class SenderController: ObservableObject {
             self?.wiredDevicesChanged()
         }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             self.wifiAutoConnectArmed = true
             self.autoConnect()
         }
+    }
+
+    private func handleConnectionRequest(_ installID: String) -> String {
+        guard !self.handlingConnectionRequest else { return "Sender is handling another request. Try again." }
+        guard let device = self.discovered.first(where: { self.txtID(of: $0) == installID }) else {
+            return "Receiver not discovered yet. Check the network and try again."
+        }
+        if self.activeSession(coveringWiFi: device) != nil { return "Already connected" }
+        self.handlingConnectionRequest = true
+        defer { self.handlingConnectionRequest = false }
+        let alert = NSAlert()
+        alert.messageText = "Connection request"
+        alert.informativeText = "\(self.serviceName(of: device) ?? "Mac") wants to use this Mac as a sender. Allow screen sharing?"
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Decline")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return "Connection request declined" }
+        self.connect(to: .wifi(device), userInitiated: true)
+        return "Request accepted — connecting…"
     }
 
     private func startBrowsing() {
@@ -1024,7 +1045,7 @@ struct ContentView: View {
                         } else {
                             HStack(alignment: .firstTextBaseline) {
                                 Circle()
-                                    .fill(.secondary.opacity(0.5))
+                                    .fill(Color.secondary.opacity(0.5))
                                     .frame(width: 9, height: 9)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.name)
@@ -1049,7 +1070,7 @@ struct ContentView: View {
                     Text("Mirror").tag(CaptureMode.mirror)
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: controller.mode) { controller.restartAll() }
+                .onChange(of: controller.mode) { _ in controller.restartAll() }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Quality", selection: $controller.quality) {
@@ -1057,7 +1078,7 @@ struct ContentView: View {
                             Text(q.label).tag(q)
                         }
                     }
-                    .onChange(of: controller.quality) { controller.restartAll() }
+                    .onChange(of: controller.quality) { _ in controller.restartAll() }
                     Text(controller.quality.explanation)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1076,9 +1097,11 @@ struct ContentView: View {
                     }
                 }
 
-                LabeledContent("Display layout") {
+                HStack {
+                    Text("Display layout")
+                    Spacer()
                     Button("Arrange Displays…") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.displays") {
                             NSWorkspace.shared.open(url)
                         }
                     }
@@ -1112,7 +1135,7 @@ struct ContentView: View {
                     )
                 }
             }
-            .formStyle(.grouped)
+            .compatibleGroupedForm()
             // Scrollable + fixed panel height: MenuBarExtra windows mis-measure
             // grouped Forms (clipping on small displays), so size explicitly
             // and let the form scroll when it doesn't fit.
@@ -1122,7 +1145,7 @@ struct ContentView: View {
             // Status bar
             HStack(spacing: 8) {
                 Circle()
-                    .fill(controller.running ? .green : .secondary.opacity(0.5))
+                    .fill(controller.running ? Color.green : Color.secondary.opacity(0.5))
                     .frame(width: 9, height: 9)
                 Text(controller.running
                      ? "\(controller.sessions.count) device\(controller.sessions.count == 1 ? "" : "s") connected"
@@ -1155,7 +1178,7 @@ struct ContentView: View {
         HStack(alignment: .firstTextBaseline) {
             Image(systemName: uncertain ? "questionmark.circle.fill"
                             : granted ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(uncertain ? .orange : granted ? .green : .red)
+                .foregroundStyle(uncertain ? Color.orange : granted ? Color.green : Color.red)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if uncertain || !granted {

@@ -33,7 +33,7 @@ settings:
   base:
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
     CODE_SIGN_STYLE: Automatic
-    SWIFT_VERSION: "5.9"
+    SWIFT_VERSION: "5.0"
     # Version defaults for local builds. CI overrides both via xcargs:
     # MARKETING_VERSION from the release tag, CURRENT_PROJECT_VERSION from
     # the GitHub Actions run number (monotonic, keeps TestFlight builds unique).
@@ -43,7 +43,7 @@ targets:
   OpenSidecarMac:
     type: application
     platform: macOS
-    deploymentTarget: "14.0"
+    deploymentTarget: "12.3"
     sources:
       - Mac
       - Shared
@@ -98,7 +98,7 @@ targets:
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Dev
   # The standalone receiver app (issues #82/#17/#241): a spare Mac as a
   # display. Deliberately its own bundle with a much lower deployment target
-  # than the sender, which is pinned to 14 by its capture stack. Everything
+  # than the sender, whose ScreenCaptureKit pipeline needs macOS 12.3. Everything
   # under Shared/ and the files listed from Mac/ must therefore compile at
   # this floor; keep this the oldest macOS the receiver path supports.
   OpenSidecarMacReceiver:
@@ -141,6 +141,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
         Debug:
+          # Ad hoc builds have no Team ID for Sparkle library validation.
+          # Release builds retain the hardened runtime and Developer ID signing.
+          ENABLE_HARDENED_RUNTIME: NO
           PRODUCT_BUNDLE_IDENTIFIER: com.peetzweg.opensidecar.mac.receiver.debug
           PRODUCT_NAME: OpenDisplay Receiver Dev
           BUNDLE_DISPLAY_NAME: OpenDisplay Receiver Dev
@@ -148,7 +151,7 @@ targets:
   OpenSidecarMacTests:
     type: bundle.unit-test
     platform: macOS
-    deploymentTarget: "14.0"
+    deploymentTarget: "12.3"
     sources:
       - MacTests
       - Mac/DisplayArrangement.swift

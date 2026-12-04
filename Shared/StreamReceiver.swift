@@ -538,7 +538,7 @@ final class StreamReceiver: ObservableObject {
                 Log.info("cursor listener ready on udp :\(self.cursorPort)")
                 // hello may already be out without the port (the sender
                 // connected before UDP bound); re-send so it can switch.
-                if let connection, connection.state == .ready, !self.cursorPortAnnounced {
+                if let connection = self.connection, connection.state == .ready, !self.cursorPortAnnounced {
                     self.sendHello(on: connection)
                 }
             case .failed(let error):

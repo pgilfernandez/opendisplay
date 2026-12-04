@@ -32,7 +32,7 @@ enum SenderTransport {
     case accessory(serial: String)         // Android over USB in accessory mode (AOA)
 }
 
-@available(macOS 14.0, *)
+@available(macOS 12.3, *)
 final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // Status surfaced to the UI (updated on main thread).
@@ -162,7 +162,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // A redial over accessory mode resets the device, waits for it twice and
     // relaunches the app: 5-7 s on a Pixel, so it gets more room.
     private var disconnectGraceSeconds: TimeInterval {
-        if case .accessory = transport { 20 } else { 10 }
+        if case .accessory = transport { return 20 } else { return 10 }
     }
 
     private var lastHello: PhoneInfo?
@@ -391,7 +391,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             await status("Screen Recording permission needed — see Permissions below")
             Log.info("Screen Recording permission missing — waiting for grant via the permission panel")
             while !CGPreflightScreenCaptureAccess() {
-                try await Task.sleep(for: .seconds(2))
+                try await Task.sleep(nanoseconds: 2_000_000_000)
                 if stopped { return }
             }
             Log.info("Screen Recording permission granted")
@@ -448,7 +448,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 // Event posting is trust-checked per-post, so it starts working
                 // the moment the user grants — poll just to log/report it.
                 while !AXIsProcessTrusted() {
-                    try await Task.sleep(for: .seconds(2))
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
                     if stopped { return }
                 }
                 Log.info("Accessibility permission granted — touch input live")
@@ -732,7 +732,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // identity; fresh fallback identities get a shorter window.
             var created: VirtualDisplay?
             for attempt in 0..<(probe == 0 ? 8 : 3) {
-                if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
+                if attempt > 0 { try await Task.sleep(nanoseconds: 2_000_000_000) }
                 // A Disconnect during the retry window tore the session down. Bail
                 // before creating/assigning the display: the serial the old display
                 // held is likely free now, so a late attempt would *succeed* and
@@ -764,7 +764,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 if let created {
                     await MainActor.run {
                         created.onModeRefused = { [weak self] refused in
-                            self?.queue.async {
+                            self?.queue.async { [weak self] in
                                 guard let self, let info = self.lastHello else { return }
                                 self.modeRefused(refused, info: info)
                             }
@@ -940,7 +940,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private func scheduleCanvasRebuild() {
         canvasNeedsRebuild = true
         Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(nanoseconds: 300_000_000)
             guard let info = self.lastHello, self.canvasNeedsRebuild else { return }
             // Still in setup: `start()` picks the flag up once setupExtend
             // returns, so a second capture path never starts beside it.
@@ -985,15 +985,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                                          scale: vd.scale)
         let dimensionsChanged = vd.pointsWide != pointsWide || vd.pointsHigh != pointsHigh
             || vd.scale != scale
-        let didResize = if dimensionsChanged {
-            await MainActor.run {
+        let didResize: Bool
+        if dimensionsChanged {
+            didResize = await MainActor.run {
                 guard !self.stopped, self.virtualDisplay === vd else { return false }
                 return vd.resize(pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
                                  movingTo: DisplayArrangement.origin(for: size,
                                                                      device: arrangementKey))
             }
         } else {
-            true
+            didResize = true
         }
         try ensureActiveDisplay(vd)
         guard didResize else {
@@ -1156,7 +1157,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // A recovery round or reconfigure in flight holds the display and
         // would race the rebuild with its own setupExtend: let it finish.
         for _ in 0..<50 where captureRecoveryInFlight || reconfiguring {
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(nanoseconds: 100_000_000)
         }
         guard !stopped, !releasedForRenumbering, let displayID = virtualDisplay?.displayID else { return nil }
         releasedForRenumbering = true
@@ -1202,7 +1203,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             }) {
                 return display
             }
-            try await Task.sleep(for: .milliseconds(250))
+            try await Task.sleep(nanoseconds: 250_000_000)
         }
         // An empty display list is a different disease from "ours is
         // missing": capture authorization is broken app-wide, and callers
@@ -1386,7 +1387,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     func switchTransport(to newTransport: SenderTransport) {
         queue.async { [weak self] in
             guard let self, !self.stopped else { return }
-            let label = if case .tcp = newTransport { "WiFi" } else { "USB" }
+            let label: String
+            if case .tcp = newTransport { label = "WiFi" } else { label = "USB" }
             Log.info("switching \(self.endpointName) to \(label)")
             self.transport = newTransport
             // Fresh grace window: if the new link can't come up either, the
@@ -2239,8 +2241,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let bounds = CGDisplayBounds(displayID)
         guard bounds.width > 0, bounds.height > 0 else { return }
         if bounds.contains(loc) {
-            let x = (loc.x - bounds.minX) / bounds.width
-            let y = (loc.y - bounds.minY) / bounds.height
+            let x = Double((loc.x - bounds.minX) / bounds.width)
+            let y = Double((loc.y - bounds.minY) / bounds.height)
             if !lastCursorSent.visible
                 || abs(x - lastCursorSent.x) > 0.0004 || abs(y - lastCursorSent.y) > 0.0004 {
                 lastCursorSent = (x, y, true)
@@ -2534,7 +2536,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     // Rebuild after a short debounce so a flurry of rotations
                     // or capability updates settles into one selection.
                     Task {
-                        try? await Task.sleep(for: .milliseconds(300))
+                        try? await Task.sleep(nanoseconds: 300_000_000)
                         guard let current = self.lastHello,
                               !self.streamSelectionInputsChanged(from: info,
                                                                  to: current) else { return }
@@ -2774,7 +2776,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// display's picture for a sustained stretch (#391).
     private func capturingAnotherDisplay(_ sampleBuffer: CMSampleBuffer) -> Bool {
         let displayID = captureDisplayID
-        guard mode == .extend, displayID != 0,
+        guard #available(macOS 13.1, *), mode == .extend, displayID != 0,
               wrongDisplayReattaches < maxWrongDisplayReattaches,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],

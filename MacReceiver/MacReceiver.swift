@@ -105,14 +105,14 @@ final class ReceiverController: ObservableObject {
         screenSleepObservers = [
             workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification,
                                   object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
+                MainThreadIsolation.run {
                     Log.info("screens slept — announcing sleeping to the sender")
                     self?.receiver?.enterSleep()
                 }
             },
             workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification,
                                   object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.receiver?.ensureListening() }
+                MainThreadIsolation.run { self?.receiver?.ensureListening() }
             },
         ]
 
@@ -122,7 +122,7 @@ final class ReceiverController: ObservableObject {
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
+            MainThreadIsolation.run {
                 guard let self, let receiver = self.receiver else { return }
                 self.announcePanel(to: receiver)
             }
@@ -337,7 +337,7 @@ final class ReceiverController: ObservableObject {
             // Synchronous on .main: a close must stop observing before the
             // fullscreen exit it causes is delivered.
             center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if let self { apply(self) } }
+                MainThreadIsolation.run { if let self { apply(self) } }
             }
         }
         windowObservers = [
