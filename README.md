@@ -425,8 +425,10 @@ Macs, or include `x86_64` in a universal build. The iOS app requires a current
 Xcode and a free or paid Apple developer account to sideload onto your device.
 
 On Monterey the sender uses an AppKit menu bar popover with the same controls.
-Extend and Mirror use ScreenCaptureKit; the additional capture-source rectangle
-check is available only on macOS 13.1+. Prebuilt upstream releases may still
+Extend and Mirror use ScreenCaptureKit. On Monterey, if capture starts but
+delivers no images within five seconds, the sender automatically switches to
+CoreGraphics display capture while retaining the same encoder and connection.
+The additional capture-source rectangle check is available only on macOS 13.1+. Prebuilt upstream releases may still
 require a newer macOS; these minimums describe builds from this source.
 
 ### Build

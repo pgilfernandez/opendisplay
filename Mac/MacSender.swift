@@ -71,6 +71,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor var onDisplayIdentityBumped: ((UInt32) -> Void)?
 
     private var stream: SCStream?
+    private var legacyCapture: LegacyDisplayCapture?
     private var encoder: VTCompressionSession?
     private var connection: NWConnection?
     private var virtualDisplay: VirtualDisplay?
@@ -329,6 +330,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var unparseableControlLogPolicy = ThrottledLogPolicy<Int>()
     // Capture cadence: SCK only emits on content change, so the phone can't
     // tell "Mac rendered 45fps" from "frames got lost" — count deliveries here.
+    // Confined to the sample-handler queue. Track raw callbacks separately
+    // from images so a successful start with no frames is diagnosable.
+    private var observedCaptureStream: ObjectIdentifier?
+    private var sampleDiagnosticGeneration: UInt64?
+    private var sampleCallbacks = 0
+    private var validSamples = 0
+    private var imageSamples = 0
     private var capFrames = 0
     private var capWindowStart = Date()
     // Selection and pacing cross the async capture setup task, the serial SCK
@@ -1304,6 +1312,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        Log.info("capture output selector available=\(self.responds(to: NSSelectorFromString("stream:didOutputSampleBuffer:ofType:"))) permission=\(CGPreflightScreenCaptureAccess())")
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
         do {
@@ -1346,6 +1355,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.waitingForConsole = false
         }
         Log.info("capture started: \(pixelsWide)x\(pixelsHigh) display \(display.displayID) generation \(generation) mode \(mode.rawValue) localCursor=\(localCursor)")
+        queue.asyncAfter(deadline: .now() + 5) { [weak self, weak stream] in
+            guard let self, let stream, self.stream === stream,
+                  self.captureGenerationNow == generation else { return }
+            let current = self.sampleDiagnosticGeneration == generation
+            Log.info("capture samples after 5s: callbacks=\(current ? self.sampleCallbacks : 0) valid=\(current ? self.validSamples : 0) images=\(current ? self.imageSamples : 0) generation=\(generation)")
+            if #available(macOS 13, *) { return }
+            guard !current || self.imageSamples == 0 else { return }
+            self.startLegacyCapture(displayID: display.displayID, configuration: chosen,
+                                    stream: stream, generation: generation)
+        }
         let kind = lastHello?.kind ?? "device"
         await status("\(mode == .extend ? "Extending to" : "Mirroring to") \(kind) (\(pixelsWide)×\(pixelsHigh))")
     }
@@ -1496,7 +1515,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         // A retired stream commonly reports its stop after the replacement is
         // already live. It must not tear down that replacement (#203).
-        guard stream === self.stream else { return }
+        guard stream === self.stream, legacyCapture == nil else { return }
         Log.info("stream stopped with error: \(error)")
         // The user stopped this capture from the system UI (the menu bar's
         // recording indicator / "Stop Extending"). That is a disconnect, not
@@ -2781,19 +2800,43 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream,
                 didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
-        guard stream === self.stream,
-              type == .screen,
-              CMSampleBufferIsValid(sampleBuffer),
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
-        else { return }
-
+        // Observe entry before applying the stream/type/validity guards.
+        if observedCaptureStream != ObjectIdentifier(stream) {
+            observedCaptureStream = ObjectIdentifier(stream)
+            Log.info("capture callback entered: active=\(stream === self.stream) type=\(type.rawValue) valid=\(CMSampleBufferIsValid(sampleBuffer))")
+        }
+        guard stream === self.stream, type == .screen, legacyCapture == nil else { return }
         let generation = captureGenerationNow
+        if sampleDiagnosticGeneration != generation {
+            sampleDiagnosticGeneration = generation
+            sampleCallbacks = 0
+            validSamples = 0
+            imageSamples = 0
+        }
+        sampleCallbacks += 1
+        let valid = CMSampleBufferIsValid(sampleBuffer)
+        let pixelBuffer = valid ? CMSampleBufferGetImageBuffer(sampleBuffer) : nil
+        if valid { validSamples += 1 }
+        if pixelBuffer != nil { imageSamples += 1 }
+        if sampleCallbacks == 1 || (pixelBuffer != nil && imageSamples == 1) {
+            let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]]
+            let frameStatus = attachments?.first?[.status] as? Int
+            let size = pixelBuffer.map { "\(CVPixelBufferGetWidth($0))x\(CVPixelBufferGetHeight($0))" } ?? "none"
+            Log.info("capture sample: valid=\(valid) ready=\(CMSampleBufferDataIsReady(sampleBuffer)) image=\(size) status=\(frameStatus.map(String.init) ?? "unknown") generation=\(generation)")
+        }
+        guard valid, let pixelBuffer else { return }
 
         if capturingAnotherDisplay(sampleBuffer) {
             reattachCaptureToOwnDisplay()
             return
         }
 
+        consumeCaptureImage(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer), generation: generation)
+    }
+
+    /// On the sample queue, shared by ScreenCaptureKit and the Monterey fallback.
+    private func consumeCaptureImage(_ pixelBuffer: CVPixelBuffer, pts: CMTime, generation: UInt64) {
         lastPixelBuffer = pixelBuffer
         lastCaptureAt = Date()
         capFrames += 1
@@ -2806,7 +2849,44 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         if shouldDropFrame(reason: "pending_encode") { return }  // encoder busy
         if shouldDropFrame(reason: "pending_sends") { return }   // TCP send queue full
 
-        encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer), generation: generation)
+        encode(pixelBuffer, pts: pts, generation: generation)
+    }
+
+    private func startLegacyCapture(displayID: CGDirectDisplayID, configuration: VideoStreamConfiguration,
+                                    stream: SCStream, generation: UInt64) {
+        guard !stopped, self.stream === stream, captureGenerationNow == generation,
+              legacyCapture == nil else { return }
+        do {
+            Log.info("SCK delivered no images — switching to CGDisplayStream on Monterey")
+            sampleDiagnosticGeneration = generation
+            sampleCallbacks = 0
+            validSamples = 0
+            imageSamples = 0
+            legacyCapture = try LegacyDisplayCapture(displayID: displayID,
+                width: configuration.encodedSize.width, height: configuration.encodedSize.height,
+                showsCursor: !localCursor, framesPerSecond: configuration.framesPerSecond,
+                queue: queue, onStopped: { [weak self] in
+                    guard let self, !self.stopped, self.captureGenerationNow == generation,
+                          self.legacyCapture != nil else { return }
+                    Log.info("Monterey display capture stopped — scheduling recovery")
+                    self.invalidateCapturePipeline()
+                    self.stream = nil
+                    self.scheduleCaptureRecovery()
+                }) { [weak self] pixel in
+                    guard let self, !self.stopped, self.captureGenerationNow == generation else { return }
+                    if self.imageSamples == 0 {
+                        Log.info("Monterey capture first image: \(CVPixelBufferGetWidth(pixel))x\(CVPixelBufferGetHeight(pixel))")
+                    }
+                    self.imageSamples += 1
+                    self.consumeCaptureImage(pixel, pts: CMClockGetTime(CMClockGetHostTimeClock()), generation: generation)
+                }
+            stream.stopCapture { error in
+                if let error { Log.info("stopping stalled SCK capture: \(error)") }
+            }
+        } catch {
+            Log.info("Monterey capture fallback failed: \(error)")
+            Task { await self.status("Capture failed: \(error.localizedDescription)") }
+        }
     }
 
     /// On `queue`: whether this stream has been delivering some other
@@ -3374,6 +3454,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         activeStreamConfiguration = nil
         frameRateLimiter = FrameRateLimiter(framesPerSecond: 60)
         pipelineLock.unlock()
+        legacyCapture?.stop()
+        legacyCapture = nil
         captureDisplayID = 0
         queue.async { self.captureSourceCheck = CaptureSourceCheck() }
         if discardingLastFrame {
