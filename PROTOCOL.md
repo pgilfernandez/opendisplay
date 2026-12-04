@@ -891,6 +891,30 @@ recorded as hints for porters:
 * The sender logs receiver `stats` lines prefixed `PHONE-STATS`, so one
   log file tells the whole story when debugging a session.
 
+### Receiver-initiated Mac connection requests
+
+The sender additionally advertises `_od-sender._tcp` with its computer name
+and a dynamically assigned TCP port. Windows and Mac receivers browse this
+service and offer a Connect button. Video continues over the existing
+`_opensidecar._tcp` connection, initiated by the sender to receiver port 9000.
+
+The request is exactly 36 UTF-8 bytes containing the receiver installation
+UUID, with the same spelling as its advertised TXT `id`. There is no length
+prefix or newline. A valid UUID matching a locally discovered receiver starts
+the sender's normal connection flow automatically, without an approval dialog.
+An already active session is also accepted.
+
+The response is exactly two ASCII bytes: `OK` for an accepted request or `NO`
+for an invalid/unknown receiver or a busy handler. Acceptance does not guarantee
+that capture has started: macOS permissions and video negotiation still apply.
+The sender closes request sockets within five seconds and limits outstanding
+requests to sixteen. The receiver times out after seven seconds and can retry.
+As with the existing LAN video connection, this channel is unauthenticated.
+
+This replaces this branch's earlier `_od-request._tcp` line-oriented,
+approval-based channel. Both Mac apps must be rebuilt to use the new request
+channel; existing sender-initiated video connections remain compatible.
+
 ## Appendix C: Document history
 
 This file is versioned by git; the authoritative change log is

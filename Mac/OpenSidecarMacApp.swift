@@ -317,7 +317,7 @@ final class SenderController: ObservableObject {
     init() {
         startBrowsing()
         connectionRequests.advertise { [weak self] installID in
-            self?.handleConnectionRequest(installID) ?? "Sender unavailable"
+            self?.handleConnectionRequest(installID) ?? false
         }
         usbWatcher = UsbmuxDeviceWatcher { [weak self] devices in
             self?.usbmuxDevices = devices
@@ -334,23 +334,20 @@ final class SenderController: ObservableObject {
         }
     }
 
-    private func handleConnectionRequest(_ installID: String) -> String {
-        guard !self.handlingConnectionRequest else { return "Sender is handling another request. Try again." }
+    private func handleConnectionRequest(_ installID: String) -> Bool {
+        guard !self.handlingConnectionRequest else { return false }
         guard let device = self.discovered.first(where: { self.txtID(of: $0) == installID }) else {
-            return "Receiver not discovered yet. Check the network and try again."
+            Log.info("connection request rejected: receiver is not locally discovered")
+            return false
         }
-        if self.activeSession(coveringWiFi: device) != nil { return "Already connected" }
+        if self.activeSession(coveringWiFi: device) != nil { return true }
         self.handlingConnectionRequest = true
         defer { self.handlingConnectionRequest = false }
-        let alert = NSAlert()
-        alert.messageText = "Connection request"
-        alert.informativeText = "\(self.serviceName(of: device) ?? "Mac") wants to use this Mac as a sender. Allow screen sharing?"
-        alert.addButton(withTitle: "Connect")
-        alert.addButton(withTitle: "Decline")
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return "Connection request declined" }
+        // The receiver's Connect button starts the session, as on the
+        // headless build branch. Normal macOS capture permissions still apply.
         self.connect(to: .wifi(device), userInitiated: true)
-        return "Request accepted — connecting…"
+        Log.info("receiver-initiated connection request accepted")
+        return true
     }
 
     private func startBrowsing() {

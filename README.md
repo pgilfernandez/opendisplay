@@ -598,14 +598,24 @@ remain available under MIT.)
 alternative, Duet Display alternative, open source screen extension macOS,
 use iPhone as extra screen, virtual display Mac, USB second display.*
 
-### Connect from a Mac receiver
+### Connect from a Windows or Mac receiver
 
-Open both Mac apps on the same local network. In OpenDisplay Receiver, choose
-**Connect** next to a computer in **Senders**. On that computer, accept the
-connection request to start sharing with the receiver using the sender's current
-mode and quality settings. Requests can be declined and time out after 30 seconds.
+Open the sender and receiver on the same local network. In the Windows receiver,
+select the Mac and click **Conectar**; in the Mac receiver, choose **Connect**
+next to a computer in **Senders**. A request from a receiver already discovered
+by the Mac starts sharing automatically, using the sender's current mode and
+quality settings. No per-connection approval dialog is shown. Initial macOS
+Screen Recording and Accessibility permissions still apply.
+Requests time out after seven seconds and can be retried.
 Both apps need a version supporting receiver-initiated requests; connecting from
 the sender's Devices list remains available for older versions.
 
-Discovery uses Bonjour `_od-request._tcp` for requests and `_opensidecar._tcp`
-for the existing video connection. Allow local-network access for both apps.
+Discovery uses Bonjour `_od-sender._tcp` for requests and `_opensidecar._tcp`
+for the existing video connection. The request service uses a dynamic TCP port;
+video still connects from the Mac to receiver port 9000. Allow these connections
+and mDNS through the local firewalls. This channel is intended for trusted local
+networks and does not authenticate the requesting peer.
+
+This branch retains macOS 12.3 Monterey sender support. After switching branches,
+regenerate the project with `./generate.sh`, build the `OpenSidecarMac` scheme,
+and launch the Debug sender with `./run.sh`.
