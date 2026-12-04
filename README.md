@@ -619,3 +619,21 @@ networks and does not authenticate the requesting peer.
 This branch retains macOS 12.3 Monterey sender support. After switching branches,
 regenerate the project with `./generate.sh`, build the `OpenSidecarMac` scheme,
 and launch the Debug sender with `./run.sh`.
+
+### Keyboard and mouse from the Windows receiver
+
+The sender now includes the physical-input support from
+`receiver-sends-mouse-and-keyboard-v1` while retaining Monterey support and the
+receiver-initiated connection channel. It advertises mouse/keyboard capabilities
+in `welcome` and accepts `mouse`, `key`, `scroll` and `inputReset` with
+session input epochs. Both Mirror and Extend bind input to the captured display.
+
+Grant **Accessibility** to OpenDisplay Dev in the Mac's permission settings.
+In the updated Windows receiver, enable **Enviar teclado y ratón al Mac** and
+click inside the video to capture input. **Ctrl+Alt+Esc** releases input locally.
+Windows can map Ctrl to Command for familiar shortcuts; physical key positions
+are interpreted with the sender's keyboard layout.
+
+Local mouse/keyboard activity on the Mac takes priority and releases remote
+keys/buttons; click the receiver's video again to reclaim input. Disconnects,
+capture-target changes and explicit input resets also release held input.
